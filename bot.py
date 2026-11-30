@@ -2,7 +2,12 @@ import os
 import re
 import html
 import logging
+import secrets
+from io import BytesIO
+from urllib.parse import quote
 from datetime import datetime, date, time, timedelta
+
+import segno
 from dotenv import load_dotenv
 from telegram import (
     Update, InlineKeyboardButton, InlineKeyboardMarkup,
@@ -28,11 +33,13 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 # Conversation steps
-NAME, SERVICE, SERVICE_OTHER, DATE_STEP, DATE_OTHER, TIME_STEP, TIME_OTHER, CONTACT = range(8)
+(NAME, SERVICE, SERVICE_OTHER, DATE_STEP, DATE_OTHER, TIME_STEP, TIME_OTHER,
+ CONTACT_CHOICE, CONTACT) = range(9)
 
 SERVICES = ["Haircut", "Colouring", "Manicure", "Pedicure", "Styling", "Treatment"]
 DIVIDER = "──────────────────"
 UNDO_WINDOW_SECONDS = 300  # how long the Undo button stays on a reminder response
+INVITE_PREFIX = "inv-"  # /start payload prefix for client invite links
 
 # Persistent reply-keyboard labels (owner only)
 BTN_ADD = "➕ Add"
@@ -142,19 +149,80 @@ def time_picker_keyboard():
     return InlineKeyboardMarkup(rows)
 
 
+def contact_choice_keyboard(reuse_name=None):
+    rows = []
+    if reuse_name:
+        rows.append([InlineKeyboardButton(
+            f"✅ Use {reuse_name[:20]}'s Telegram", callback_data="contact:reuse")])
+    rows.append([InlineKeyboardButton("🔗 Invite link (recommended)", callback_data="contact:link")])
+    rows.append([InlineKeyboardButton("🔢 Enter Telegram ID", callback_data="contact:id")])
+    rows.append([InlineKeyboardButton("Save without reminders", callback_data="contact:none")])
+    rows.append([InlineKeyboardButton("« Back to menu", callback_data="menu:home")])
+    return InlineKeyboardMarkup(rows)
+
+
+# ---------- invite links ----------
+
+def new_invite_token():
+    return secrets.token_urlsafe(9)  # 12 URL-safe characters
+
+
+def has_client(contact):
+    return contact not in (None, "", "0")
+
+
+def invite_link(bot_username, token):
+    return f"https://t.me/{bot_username}?start={INVITE_PREFIX}{token}"
+
+
+def invite_message_for_client(name, service, appointment_dt, link):
+    """Plain text the owner can send to the client as it is."""
+    what = f"{service} appointment" if service else "appointment"
+    return (
+        f"Hi {name}, your {what} is on "
+        f"{appointment_dt.strftime('%a %d %b')} at {appointment_dt.strftime('%H:%M')}.\n"
+        "Open this link and press Start to get a reminder the day before, "
+        "with buttons to confirm or cancel:\n"
+        f"{link}"
+    )
+
+
+def share_url(link, text):
+    return f"https://t.me/share/url?url={quote(link, safe='')}&text={quote(text, safe='')}"
+
+
+def invite_qr_png(link):
+    buf = BytesIO()
+    segno.make(link, error="m").save(buf, kind="png", scale=12, border=3, dark="#111111", light="#ffffff")
+    buf.seek(0)
+    buf.name = "invite-qr.png"
+    return buf
+
+
+def reminder_status_line(contact, token):
+    if has_client(contact):
+        return "🔔 Reminders on: client linked"
+    if token:
+        return "🔗 Waiting for the client to open the invite link"
+    return "🔕 No reminders: no client linked"
+
+
 # ---------- rendering ----------
 
 def render_appointment_card(appt):
     appt_id, name, contact, service, time_str, status = appt
     t = datetime.fromisoformat(time_str)
+    token = db.get_invite_token(appt_id)
     text = (
         f"{status_mark(status)} <b>{html.escape(name)}</b> — {html.escape(service or '')}\n"
         f"{t.strftime('%a %d %b, %H:%M')}\n"
-        f"<i>#{appt_id} · {status.capitalize()}</i>"
+        f"<i>#{appt_id} · {status.capitalize()}</i>\n"
+        f"{reminder_status_line(contact, token)}"
     )
     markup = InlineKeyboardMarkup([
         [InlineKeyboardButton("✏️ Edit", callback_data=f"appt:edit:{appt_id}"),
          InlineKeyboardButton("🗑 Delete", callback_data=f"appt:delete:{appt_id}")],
+        [InlineKeyboardButton("🔗 Invite link", callback_data=f"appt:invite:{appt_id}")],
         [InlineKeyboardButton("« Back to menu", callback_data="menu:home")],
     ])
     return text, markup
@@ -216,6 +284,10 @@ def home_text(update: Update):
 # ---------- home / navigation ----------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    payload = context.args[0] if context.args else ""
+    if payload.startswith(INVITE_PREFIX):
+        await redeem_invite(update, context, payload[len(INVITE_PREFIX):])
+        return
     if owner_only(update):
         await update.message.reply_text(
             home_text(update), parse_mode="HTML", reply_markup=main_menu_markup()
@@ -226,8 +298,64 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         await update.message.reply_text(
             "This bot sends appointment reminders.\n\n"
-            f"Your Telegram ID is: {update.effective_user.id}\n"
-            "Give this to the salon so they can send you reminders."
+            "To get yours, open the invite link the salon sent you and press Start.\n\n"
+            "No link? Give the salon this ID instead: "
+            f"<code>{update.effective_user.id}</code>",
+            parse_mode="HTML"
+        )
+
+
+async def redeem_invite(update: Update, context: ContextTypes.DEFAULT_TYPE, token):
+    """A client opened their invite link: attach their Telegram account to the appointment."""
+    user_id = update.effective_user.id
+    appt = db.get_appointment_by_token(token) if token else None
+    if not appt:
+        await update.message.reply_text(
+            "This invite link is no longer valid. Ask the salon for a new one."
+        )
+        return
+
+    appt_id, name, contact, service, time_str, status = appt
+    t = datetime.fromisoformat(time_str)
+    when = t.strftime("%a %d %b, %H:%M")
+    service_esc = html.escape(service or "Appointment")
+
+    if status == "cancelled":
+        await update.message.reply_text(
+            "This appointment was cancelled. Contact the salon to book a new time."
+        )
+        return
+    if t < datetime.now():
+        await update.message.reply_text("This appointment has already passed.")
+        return
+    if has_client(contact) and contact != str(user_id):
+        await update.message.reply_text(
+            "This invite link has already been used from another Telegram account. "
+            "Ask the salon for a new one."
+        )
+        return
+
+    already = has_client(contact)
+    if not already:
+        db.link_client(appt_id, user_id)
+
+    if t - datetime.now() <= timedelta(hours=24):
+        next_step = "Your reminder with Confirm and Cancel buttons will arrive here in a few minutes."
+    else:
+        next_step = "I will message you here 24 hours before, with buttons to confirm or cancel."
+    title = "You are already linked" if already else "You are linked"
+    await update.message.reply_text(
+        f"✅ <b>{title}</b>\n{DIVIDER}\n{service_esc}\n{when}\n\n{next_step}",
+        parse_mode="HTML"
+    )
+    if not already and user_id != OWNER_ID:
+        await context.bot.send_message(
+            chat_id=OWNER_ID,
+            text=(
+                f"🔗 {html.escape(name)} opened the invite link for #{appt_id} — "
+                f"{service_esc}, {t.strftime('%d.%m.%Y at %H:%M')}. Reminders are on."
+            ),
+            parse_mode="HTML"
         )
 
 
@@ -509,16 +637,20 @@ async def finish_time_selection(update: Update, context: ContextTypes.DEFAULT_TY
         context.user_data.clear()
         return ConversationHandler.END
 
+    name = context.user_data["client_name"]
+    known_contact = db.find_linked_contact(name)
+    context.user_data["known_contact"] = known_contact
     text = (
-        "Client's Telegram user ID? (numbers only)\n\n"
-        "The client can get theirs by sending /start to this bot.\n"
-        "Send 0 to save without automatic reminders."
+        f"<b>Reminders</b>\n{DIVIDER}\n"
+        "How should the client get the reminder?\n\n"
+        "An invite link is the easy way: you send it, the client presses Start once."
     )
+    markup = contact_choice_keyboard(reuse_name=name if known_contact else None)
     if query:
-        await query.edit_message_text(text, reply_markup=back_to_menu_keyboard())
+        await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
     else:
-        await update.message.reply_text(text, reply_markup=back_to_menu_keyboard())
-    return CONTACT
+        await update.message.reply_text(text, parse_mode="HTML", reply_markup=markup)
+    return CONTACT_CHOICE
 
 
 async def time_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -588,25 +720,81 @@ async def add_contact(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return CONTACT
 
+    return await save_new_appointment(update, context, contact)
+
+
+async def contact_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    _, value = query.data.split(":", 1)
+    if "appointment_time" not in context.user_data:
+        await query.answer("Session expired, please start again.", show_alert=True)
+        context.user_data.clear()
+        return ConversationHandler.END
+    await query.answer()
+
+    if value == "id":
+        await query.edit_message_text(
+            "Client's Telegram user ID? (numbers only)\n\n"
+            "The client can see theirs by sending /start to this bot.",
+            reply_markup=back_to_menu_keyboard()
+        )
+        return CONTACT
+    if value == "reuse" and context.user_data.get("known_contact"):
+        return await save_new_appointment(update, context, context.user_data["known_contact"])
+    if value == "none":
+        return await save_new_appointment(update, context, "0", with_invite=False)
+    return await save_new_appointment(update, context, None)
+
+
+async def save_new_appointment(update: Update, context: ContextTypes.DEFAULT_TYPE, contact, with_invite=True):
+    """Store the appointment from the /add flow and show the summary.
+
+    contact is a Telegram ID string, "0" for no reminders, or None when the
+    client will link themselves through the invite link.
+    """
+    token = new_invite_token() if with_invite else None
     appointment_id = db.add_appointment(
         context.user_data["client_name"],
         contact,
         context.user_data["service"],
-        context.user_data["appointment_time"]
+        context.user_data["appointment_time"],
+        invite_token=token,
     )
-
     appt = db.get_appointment(appointment_id)
     card_text, _ = render_appointment_card(appt)
-    note = "" if contact == "0" else "\n<i>Reminder will be sent 24h before.</i>"
-    await update.message.reply_text(
-        f"<b>Appointment saved</b>\n{DIVIDER}\n{card_text}{note}",
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("➕ Add another", callback_data="add:another")],
-            [InlineKeyboardButton("✅ Done", callback_data="add:done")],
-        ])
-    )
     context.user_data.clear()
+
+    buttons = [
+        [InlineKeyboardButton("➕ Add another", callback_data="add:another")],
+        [InlineKeyboardButton("✅ Done", callback_data="add:done")],
+    ]
+    text = f"<b>Appointment saved</b>\n{DIVIDER}\n{card_text}"
+    waiting_for_link = contact is None
+
+    if waiting_for_link:
+        link = invite_link(context.bot.username, token)
+        client_text = invite_message_for_client(appt[1], appt[3], datetime.fromisoformat(appt[4]), link)
+        text += (
+            "\n\n<b>Next: send the client their link</b>\n"
+            "Tap Send to client, or forward the QR message below."
+        )
+        buttons.insert(0, [InlineKeyboardButton("📤 Send to client", url=share_url(link, client_text))])
+    elif has_client(contact):
+        text += "\n<i>Reminder will be sent 24h before.</i>"
+
+    markup = InlineKeyboardMarkup(buttons)
+    query = update.callback_query
+    if query:
+        await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
+    else:
+        await update.message.reply_text(text, parse_mode="HTML", reply_markup=markup)
+
+    if waiting_for_link:
+        await context.bot.send_photo(
+            chat_id=update.effective_chat.id,
+            photo=invite_qr_png(link),
+            caption=client_text,
+        )
     return ConversationHandler.END
 
 
@@ -730,6 +918,70 @@ async def cb_appt_delete_cancel(update: Update, context: ContextTypes.DEFAULT_TY
     await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
 
 
+async def cb_appt_invite(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show the invite link and QR code for an existing appointment."""
+    query = update.callback_query
+    await query.answer()
+    if not owner_only(update):
+        return
+    appt_id = int(query.data.split(":")[2])
+    appt = db.get_appointment(appt_id)
+    if not appt:
+        await query.edit_message_text("This appointment no longer exists.")
+        return
+
+    _, name, contact, service, time_str, status = appt
+    token = db.get_invite_token(appt_id)
+    if not token:  # saved before invite links existed, or saved without reminders
+        token = new_invite_token()
+        db.set_invite_token(appt_id, token)
+
+    link = invite_link(context.bot.username, token)
+    client_text = invite_message_for_client(name, service, datetime.fromisoformat(time_str), link)
+    linked = has_client(contact)
+    state = (
+        "A client is linked and will get the reminder."
+        if linked else
+        "Nobody has opened this link yet."
+    )
+    buttons = [[InlineKeyboardButton("📤 Send to client", url=share_url(link, client_text))]]
+    if linked:
+        buttons.append([InlineKeyboardButton(
+            "♻️ Unlink and make a new link", callback_data=f"appt:relink:{appt_id}")])
+    buttons.append([InlineKeyboardButton("« Back", callback_data=f"appt:view:{appt_id}")])
+    buttons.append([InlineKeyboardButton("« Back to menu", callback_data="menu:home")])
+
+    await query.edit_message_text(
+        f"<b>Invite link — {html.escape(name)}</b>\n{DIVIDER}\n"
+        f"{state}\n\n<code>{html.escape(link)}</code>\n\n"
+        "Tap Send to client, or forward the QR message below.",
+        parse_mode="HTML", reply_markup=InlineKeyboardMarkup(buttons)
+    )
+    await context.bot.send_photo(
+        chat_id=update.effective_chat.id, photo=invite_qr_png(link), caption=client_text
+    )
+
+
+async def cb_appt_relink(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Detach the linked client and issue a fresh link; the old link stops working."""
+    query = update.callback_query
+    await query.answer()
+    if not owner_only(update):
+        return
+    appt_id = int(query.data.split(":")[2])
+    appt = db.get_appointment(appt_id)
+    if not appt:
+        await query.edit_message_text("This appointment no longer exists.")
+        return
+    db.unlink_client(appt_id, new_invite_token())
+    text, markup = render_appointment_card(db.get_appointment(appt_id))
+    await query.edit_message_text(
+        f"<b>Client unlinked</b>\n{DIVIDER}\n{text}\n\n"
+        "The old link no longer works. Open Invite link to get the new one.",
+        parse_mode="HTML", reply_markup=markup
+    )
+
+
 # ---------- reminders ----------
 
 def reminder_keyboard(appointment_id):
@@ -766,6 +1018,24 @@ async def check_reminders(context: ContextTypes.DEFAULT_TYPE):
                 ),
                 parse_mode="HTML"
             )
+        db.mark_reminder_sent(appt_id)
+
+    # Appointments inside the 24h window whose invite link was never opened:
+    # tell the owner once. If the client links later, link_client() re-arms the reminder.
+    for appt_id, name, service, time_str in db.get_unlinked_due():
+        when = datetime.fromisoformat(time_str).strftime("%d.%m.%Y at %H:%M")
+        await context.bot.send_message(
+            chat_id=OWNER_ID,
+            text=(
+                f"⚠️ No reminder sent for #{appt_id}: {html.escape(name)} has not opened "
+                f"the invite link yet ({html.escape(service or '')}, {when}).\n"
+                "Send the link again or contact the client directly."
+            ),
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🔗 Invite link", callback_data=f"appt:invite:{appt_id}")
+            ]])
+        )
         db.mark_reminder_sent(appt_id)
 
 
@@ -942,9 +1212,11 @@ async def post_init(application: Application):
     ])
 
 
-def main():
+def build_application(token=None, builder=None):
+    """Create the Application with every handler and the reminder job attached."""
     db.init_db()
-    app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
+    builder = builder or Application.builder()
+    app = builder.token(token or BOT_TOKEN).post_init(post_init).build()
 
     conv = ConversationHandler(
         entry_points=[
@@ -962,6 +1234,7 @@ def main():
             DATE_OTHER: [MessageHandler(TEXT_INPUT_FILTER, date_typed)],
             TIME_STEP: [CallbackQueryHandler(time_chosen, pattern=r"^time:")],
             TIME_OTHER: [MessageHandler(TEXT_INPUT_FILTER, time_typed)],
+            CONTACT_CHOICE: [CallbackQueryHandler(contact_chosen, pattern=r"^contact:(link|id|none|reuse)$")],
             CONTACT: [MessageHandler(TEXT_INPUT_FILTER, add_contact)],
         },
         fallbacks=[
@@ -994,6 +1267,8 @@ def main():
     app.add_handler(CallbackQueryHandler(cb_appt_delete, pattern=r"^appt:delete:\d+$"))
     app.add_handler(CallbackQueryHandler(cb_appt_delete_confirm, pattern=r"^appt:delete_confirm:\d+$"))
     app.add_handler(CallbackQueryHandler(cb_appt_delete_cancel, pattern=r"^appt:delete_cancel:\d+$"))
+    app.add_handler(CallbackQueryHandler(cb_appt_invite, pattern=r"^appt:invite:\d+$"))
+    app.add_handler(CallbackQueryHandler(cb_appt_relink, pattern=r"^appt:relink:\d+$"))
 
     app.add_handler(CallbackQueryHandler(rem_confirm, pattern=r"^rem:confirm:\d+$"))
     app.add_handler(CallbackQueryHandler(rem_cancel_ask, pattern=r"^rem:cancel_ask:\d+$"))
@@ -1002,7 +1277,11 @@ def main():
     app.add_handler(CallbackQueryHandler(rem_undo, pattern=r"^rem:undo:\d+$"))
 
     app.job_queue.run_repeating(check_reminders, interval=300, first=10)
+    return app
 
+
+def main():
+    app = build_application()
     print("Bot is running. Press Ctrl+C to stop.")
     app.run_polling()
 

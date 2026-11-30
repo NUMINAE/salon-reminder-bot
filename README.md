@@ -37,8 +37,26 @@ over and over — "what time is my appointment again?", "can I confirm?",
   or "Type a date instead" for anything further out.
 - Time — a 09:00–20:00 grid in 30-minute steps, or "Type a time instead"
   for anything off-grid.
-- Client's Telegram ID (or `0` to save without automatic reminders).
+- Reminders — pick how the client gets them:
+  - **Invite link (recommended).** The bot makes a personal link and a QR
+    code for this appointment. Send it with the "Send to client" button or
+    forward the QR message. The client opens it, presses Start once, and is
+    linked. Nobody has to look up an ID.
+  - **Use a returning client's Telegram.** Offered when a client with the
+    same name was linked before.
+  - **Enter Telegram ID.** The manual fallback.
+  - **Save without reminders.**
 - A summary card on save, with "Add another" / "Done" buttons.
+
+**Invite links**
+- Each link works for one appointment and one Telegram account. A second
+  account that opens it is refused.
+- The owner is told when the client opens the link.
+- "Invite link" on any appointment card shows the link and QR code again.
+  "Unlink and make a new link" detaches the client and retires the old link.
+- If the appointment is less than 24 hours away and the link is still
+  unopened, the owner gets one warning with a shortcut to the link. A client
+  who links late still gets the reminder.
 
 **Viewing the schedule**
 - `/today` and `/tomorrow` — a single, column-aligned message per day.
@@ -111,25 +129,32 @@ Edit `.env` and fill in:
 - `BOT_TOKEN` — the token from BotFather.
 - `OWNER_ID` — your own numeric Telegram ID (see below).
 
-### 5. Find your Telegram ID (owner and clients)
-
-Both the owner and clients get their numeric Telegram ID the same way:
+### 5. Find your Telegram ID (owner)
 
 1. Open a chat with your bot (search for its username, or use the link
    BotFather gave you).
 2. Send `/start`.
-3. The bot replies with your Telegram ID.
+3. The bot replies with your Telegram ID. Put it in `OWNER_ID` in `.env`.
 
-The owner puts that ID in `OWNER_ID` in `.env`. Clients give their ID to
-the salon, which the owner enters as the "client's Telegram user ID" step
-during `/add` — that's what lets the bot message them directly with
-reminders.
+Clients do not need their ID. They open the invite link the bot makes for
+their appointment and press Start. The manual ID is still accepted as a
+fallback: a client who sends `/start` without a link sees their ID.
 
 ### 6. Run the bot
 
 ```bash
 python bot.py
 ```
+
+### 7. Run the tests (optional)
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The tests run the real handlers against an in-memory stand-in for the
+Telegram API. They need no token and send nothing to Telegram.
 
 You should see `Bot is running. Press Ctrl+C to stop.` in the terminal.
 Message the bot from the `OWNER_ID` account to see the main menu.
@@ -144,10 +169,10 @@ Message the bot from the `OWNER_ID` account to see the main menu.
   salon's, or the reminder window will shift.
 - **Clients must start the bot before they can receive messages.** Telegram
   only allows a bot to message a user after that user has opened a chat
-  with it (typically by sending `/start`). If a client hasn't done this,
-  reminders can't be delivered — the bot detects this, skips the send, and
-  notifies the owner instead of crashing, but the client still won't get
-  a reminder until they start the bot themselves.
+  with it. The invite link takes care of this: opening it and pressing
+  Start is the one step. A client added by manual ID who never started the
+  bot can't be reached — the bot detects this, skips the send, and
+  notifies the owner.
 - **Single-salon, single-owner.** There's one `OWNER_ID` with full access
   to every appointment in one shared database. There's no multi-tenant
   support, no per-staff logins, and no concept of multiple salons or
