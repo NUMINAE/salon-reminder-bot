@@ -1,8 +1,8 @@
 """Time zones: times are stored in UTC and shown in the salon's own zone."""
 import os
 import sqlite3
-import time as systime
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 
 import pytest
@@ -26,12 +26,12 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def server_in_los_angeles(monkeypatch):
-    """Pretend the bot is hosted on a server whose own clock is in another zone."""
-    monkeypatch.setenv("TZ", "America/Los_Angeles")
-    systime.tzset()
-    yield
-    monkeypatch.delenv("TZ")
-    systime.tzset()
+    """Pretend the bot is hosted on a server whose own clock is in another zone.
+
+    Works on Windows, macOS and Linux: the bot's server-clock fallback is pointed
+    at Los Angeles instead of changing the real system zone.
+    """
+    monkeypatch.setattr(tu, "_server_zone", ZoneInfo("America/Los_Angeles"))
 
 
 @pytest.fixture

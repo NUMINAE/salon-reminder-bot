@@ -17,6 +17,16 @@ COMMON_ZONES = [
 
 _zone = None  # ZoneInfo once the owner has picked one; None = follow the server clock
 _clock = lambda: datetime.now(UTC)  # replaced in tests  # noqa: E731
+_server_zone = None  # None = the machine's own clock; tests set a ZoneInfo to act as another server
+
+
+def _server_local(dt):
+    """Read a value with the server's own clock, used only while no salon zone is set."""
+    if _server_zone is None:
+        return dt.astimezone()
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=_server_zone)
+    return dt.astimezone(_server_zone)
 
 
 def set_zone(name):
@@ -47,8 +57,8 @@ def to_local(value):
     """Stored value (ISO string or datetime) as an aware datetime in the salon's zone."""
     dt = datetime.fromisoformat(value) if isinstance(value, str) else value
     if dt.tzinfo is None:  # legacy value with no offset: it was already salon wall-clock time
-        return dt.replace(tzinfo=_zone) if _zone else dt.astimezone()
-    return dt.astimezone(_zone) if _zone else dt.astimezone()
+        return dt.replace(tzinfo=_zone) if _zone else _server_local(dt)
+    return dt.astimezone(_zone) if _zone else _server_local(dt)
 
 
 def now_local():
@@ -62,7 +72,7 @@ def today():
 def to_utc(dt):
     """A naive datetime is read as salon wall-clock time; an aware one is converted."""
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=_zone) if _zone else dt.astimezone()
+        dt = dt.replace(tzinfo=_zone) if _zone else _server_local(dt)
     return dt.astimezone(UTC)
 
 
