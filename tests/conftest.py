@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import bot  # noqa: E402
 import database as db  # noqa: E402
+import timeutil as tu  # noqa: E402
 
 OWNER = 1000
 BOT_USERNAME = "SalonTestBot"
@@ -155,6 +156,13 @@ class Chat:
         await self.app.process_update(Update.de_json(payload, self.app.bot))
 
 
+@pytest.fixture(autouse=True)
+def reset_time_zone():
+    tu.set_zone(None)
+    yield
+    tu.set_zone(None)
+
+
 @pytest.fixture
 def api():
     return FakeTelegram()
@@ -164,12 +172,14 @@ def api():
 async def app(tmp_path, monkeypatch, api):
     monkeypatch.setattr(db, "DB_NAME", str(tmp_path / "test.db"))
     monkeypatch.setattr(bot, "OWNER_ID", OWNER)
+    monkeypatch.delenv("SALON_TIMEZONE", raising=False)
     builder = Application.builder().request(api).get_updates_request(FakeTelegram()).updater(None)
     application = bot.build_application(token="1:TEST", builder=builder)
     await application.initialize()
     api.clear()
     yield application
     await application.shutdown()
+    tu.set_zone(None)
 
 
 @pytest.fixture

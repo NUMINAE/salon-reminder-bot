@@ -67,6 +67,18 @@ over and over — "what time is my appointment again?", "can I confirm?",
   appointment confirmed/cancelled directly.
 - Delete asks for confirmation before removing anything.
 
+**Time zones**
+- The salon has its own time zone, set in Settings with buttons for common
+  zones or by typing any city ("Yerevan", "Lisbon") or zone name
+  ("Asia/Almaty").
+- Times are typed and shown in the salon's zone and stored in UTC, so
+  reminders go out at the right moment wherever the bot is hosted.
+  Daylight saving changes are handled by the zone rules.
+- The home screen and Settings show the current salon time, so a wrong
+  zone is easy to spot.
+- Changing the zone keeps every upcoming appointment at the same clock
+  time.
+
 **Automated reminders**
 - A background job checks every 5 minutes for appointments starting within
   24 hours that haven't been reminded yet, aren't cancelled, and have a
@@ -128,6 +140,10 @@ Edit `.env` and fill in:
 
 - `BOT_TOKEN` — the token from BotFather.
 - `OWNER_ID` — your own numeric Telegram ID (see below).
+- `SALON_TIMEZONE` — your salon's time zone as an IANA name, for example
+  `Asia/Yerevan`. It is the starting value only: once the bot runs you
+  change it in Settings, and that choice wins. If you leave it out, the
+  bot follows the server clock and asks you to set a zone.
 
 ### 5. Find your Telegram ID (owner)
 
@@ -161,12 +177,11 @@ Message the bot from the `OWNER_ID` account to see the main menu.
 
 ## Known limitations
 
-- **Times are stored in local server time.** Appointment times are saved
-  and compared using the server's local clock (`datetime.now()`), not UTC.
-  If you deploy this on a server set to UTC (or any timezone other than
-  the salon's), reminders will fire at the wrong wall-clock time relative
-  to the appointment. Keep the host's system timezone matched to the
-  salon's, or the reminder window will shift.
+- **Upgrading an older database.** Appointment times saved before time
+  zones existed had no zone attached. On the first start after upgrading
+  they are read as salon time (`SALON_TIMEZONE`, or the server clock if
+  that is not set) and converted once. Set `SALON_TIMEZONE` before that
+  first start.
 - **Clients must start the bot before they can receive messages.** Telegram
   only allows a bot to message a user after that user has opened a chat
   with it. The invite link takes care of this: opening it and pressing

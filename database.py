@@ -1,7 +1,10 @@
 import sqlite3
 from datetime import datetime, timedelta
 
+import timeutil as tu
+
 DB_NAME = "appointments.db"
+SCHEMA_VERSION = 2
 
 
 def init_db():
@@ -28,6 +31,38 @@ def init_db():
         CREATE UNIQUE INDEX IF NOT EXISTS idx_appointments_invite_token
         ON appointments (invite_token) WHERE invite_token IS NOT NULL
     """)
+    c.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+
+    # Schema version 2: appointment times are stored in UTC. Older files hold
+    # wall-clock times with no offset; read them in the salon's zone (or the
+    # server clock when none is set) and rewrite them once.
+    version = c.execute("PRAGMA user_version").fetchone()[0]
+    if version < SCHEMA_VERSION:
+        for appt_id, stored in c.execute("SELECT id, appointment_time FROM appointments").fetchall():
+            if datetime.fromisoformat(stored).tzinfo is None:
+                c.execute(
+                    "UPDATE appointments SET appointment_time = ? WHERE id = ?",
+                    (tu.to_storage(datetime.fromisoformat(stored)), appt_id)
+                )
+        c.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    conn.commit()
+    conn.close()
+
+
+def get_setting(key, default=None):
+    conn = sqlite3.connect(DB_NAME)
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    conn.close()
+    return row[0] if row else default
+
+
+def set_setting(key, value):
+    conn = sqlite3.connect(DB_NAME)
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value)
+    )
     conn.commit()
     conn.close()
 
@@ -40,7 +75,7 @@ def add_appointment(client_name, client_contact, service, appointment_time, invi
         (client_name, client_contact, service, appointment_time, created_at, invite_token)
         VALUES (?, ?, ?, ?, ?, ?)
     """, (client_name, client_contact, service,
-          appointment_time.isoformat(), datetime.now().isoformat(), invite_token))
+          tu.to_storage(appointment_time), tu.to_storage(tu.now_utc()), invite_token))
     conn.commit()
     appointment_id = c.lastrowid
     conn.close()
@@ -50,14 +85,13 @@ def add_appointment(client_name, client_contact, service, appointment_time, invi
 def get_appointments_for_day(target_date):
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
-    start = datetime.combine(target_date, datetime.min.time())
-    end = start + timedelta(days=1)
+    start, end = tu.day_bounds(target_date)  # the salon's calendar day, in UTC
     c.execute("""
         SELECT id, client_name, client_contact, service, appointment_time, status
         FROM appointments
         WHERE appointment_time >= ? AND appointment_time < ?
         ORDER BY appointment_time
-    """, (start.isoformat(), end.isoformat()))
+    """, (tu.to_storage(start), tu.to_storage(end)))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -72,7 +106,7 @@ def get_upcoming(limit=20):
         WHERE appointment_time >= ?
         ORDER BY appointment_time
         LIMIT ?
-    """, (datetime.now().isoformat(), limit))
+    """, (tu.to_storage(tu.now_utc()), limit))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -89,7 +123,7 @@ def delete_appointment(appointment_id):
 def get_appointments_needing_reminder():
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
-    now = datetime.now()
+    now = tu.now_utc()
     cutoff = now + timedelta(hours=24)
     c.execute("""
         SELECT id, client_name, client_contact, service, appointment_time
@@ -100,7 +134,7 @@ def get_appointments_needing_reminder():
           AND client_contact != '0'
           AND appointment_time >= ? AND appointment_time <= ?
         ORDER BY appointment_time
-    """, (now.isoformat(), cutoff.isoformat()))
+    """, (tu.to_storage(now), tu.to_storage(cutoff)))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -139,7 +173,22 @@ def update_appointment_time(appointment_id, appointment_time):
     c = conn.cursor()
     c.execute(
         "UPDATE appointments SET appointment_time = ?, reminder_sent = 0 WHERE id = ?",
-        (appointment_time.isoformat(), appointment_id)
+        (tu.to_storage(appointment_time), appointment_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def move_upcoming_to_current_zone(wall_clock_times):
+    """After a zone change: keep each appointment at the same clock time in the new zone.
+
+    wall_clock_times is a list of (appointment_id, naive datetime) taken before the change.
+    Reminder flags are left as they are.
+    """
+    conn = sqlite3.connect(DB_NAME)
+    conn.executemany(
+        "UPDATE appointments SET appointment_time = ? WHERE id = ?",
+        [(tu.to_storage(naive), appt_id) for appt_id, naive in wall_clock_times]
     )
     conn.commit()
     conn.close()
@@ -219,7 +268,7 @@ def get_unlinked_due():
     """Appointments in the next 24h that have an invite link nobody has opened yet."""
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
-    now = datetime.now()
+    now = tu.now_utc()
     cutoff = now + timedelta(hours=24)
     c.execute("""
         SELECT id, client_name, service, appointment_time
@@ -230,7 +279,7 @@ def get_unlinked_due():
           AND invite_token IS NOT NULL
           AND appointment_time >= ? AND appointment_time <= ?
         ORDER BY appointment_time
-    """, (now.isoformat(), cutoff.isoformat()))
+    """, (tu.to_storage(now), tu.to_storage(cutoff)))
     rows = c.fetchall()
     conn.close()
     return rows

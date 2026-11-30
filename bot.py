@@ -19,6 +19,7 @@ from telegram.ext import (
     ConversationHandler, ContextTypes, filters, CallbackQueryHandler
 )
 import database as db
+import timeutil as tu
 
 load_dotenv()
 BOT_TOKEN = os.getenv("BOT_TOKEN")
@@ -35,6 +36,8 @@ logger = logging.getLogger(__name__)
 # Conversation steps
 (NAME, SERVICE, SERVICE_OTHER, DATE_STEP, DATE_OTHER, TIME_STEP, TIME_OTHER,
  CONTACT_CHOICE, CONTACT) = range(9)
+TZ_INPUT = 20  # Settings: typing a time zone name
+TZ_SET_PATTERN = r"^tz:set:[A-Za-z0-9_+\-/]+$"
 
 SERVICES = ["Haircut", "Colouring", "Manicure", "Pedicure", "Styling", "Treatment"]
 DIVIDER = "──────────────────"
@@ -108,7 +111,7 @@ def service_picker_keyboard():
 
 
 def date_picker_keyboard():
-    today_d = date.today()
+    today_d = tu.today()
     rows, row = [], []
     for i in range(7):
         d = today_d + timedelta(days=i)
@@ -211,7 +214,7 @@ def reminder_status_line(contact, token):
 
 def render_appointment_card(appt):
     appt_id, name, contact, service, time_str, status = appt
-    t = datetime.fromisoformat(time_str)
+    t = tu.to_local(time_str)
     token = db.get_invite_token(appt_id)
     text = (
         f"{status_mark(status)} <b>{html.escape(name)}</b> — {html.escape(service or '')}\n"
@@ -235,7 +238,7 @@ def format_day_html(rows, title):
     lines = []
     for row in rows:
         appt_id, name, contact, service, time_str, status = row
-        t = datetime.fromisoformat(time_str)
+        t = tu.to_local(time_str)
         lines.append(
             f"{status_mark(status)} {t.strftime('%H:%M')}  "
             f"{pad_esc(name, 12)} {pad_esc(service, 10)} #{appt_id}"
@@ -250,7 +253,7 @@ def format_upcoming_html(rows):
     lines = []
     for row in rows:
         appt_id, name, contact, service, time_str, status = row
-        t = datetime.fromisoformat(time_str)
+        t = tu.to_local(time_str)
         lines.append(
             f"{status_mark(status)} {t.strftime('%d.%m %H:%M')}  "
             f"{pad_esc(name, 12)} {pad_esc(service, 10)} #{appt_id}"
@@ -259,26 +262,90 @@ def format_upcoming_html(rows):
 
 
 def today_text():
-    return format_day_html(db.get_appointments_for_day(date.today()), "Today")
+    return format_day_html(db.get_appointments_for_day(tu.today()), "Today")
 
 
 def tomorrow_text():
-    return format_day_html(db.get_appointments_for_day(date.today() + timedelta(days=1)), "Tomorrow")
+    return format_day_html(db.get_appointments_for_day(tu.today() + timedelta(days=1)), "Tomorrow")
+
+
+def timezone_line():
+    name = tu.zone_name()
+    if name:
+        return f"🌍 Time zone: <b>{html.escape(name)}</b> ({tu.offset_label()})"
+    return f"⚠️ Time zone: not set, using the server clock ({tu.offset_label()})"
+
+
+def salon_now_line():
+    return f"🕒 Salon time now: {tu.now_local().strftime('%a %d %b, %H:%M')}"
 
 
 def settings_text():
     return (
         f"<b>Settings</b>\n{DIVIDER}\n"
+        f"{timezone_line()}\n{salon_now_line()}\n\n"
         f"Owner ID: <code>{OWNER_ID}</code>\n"
         "Reminders: checked every 5 minutes, sent 24h before each appointment."
     )
 
 
+def settings_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🌍 Change time zone", callback_data="tz:menu")],
+        [InlineKeyboardButton("« Back to menu", callback_data="menu:home")],
+    ])
+
+
+def timezone_menu_markup():
+    rows, row = [], []
+    for zone in tu.COMMON_ZONES:
+        mark = "✓ " if zone == tu.zone_name() else ""
+        row.append(InlineKeyboardButton(mark + zone.split("/")[-1].replace("_", " "),
+                                        callback_data=f"tz:set:{zone}"))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([InlineKeyboardButton("Type another…", callback_data="tz:other")])
+    rows.append([InlineKeyboardButton("« Back to settings", callback_data="menu:settings")])
+    return InlineKeyboardMarkup(rows)
+
+
 def home_text(update: Update):
-    return (
+    text = (
         f"<b>Salon Reminder Bot</b>\n{DIVIDER}\n"
+        f"{salon_now_line()}\n"
         f"Your Telegram ID: <code>{update.effective_user.id}</code>"
     )
+    if not tu.zone_name():
+        text += "\n\n⚠️ Set your salon's time zone in Settings so reminders use the right clock."
+    return text
+
+
+def load_timezone():
+    """Pick up the saved zone. SALON_TIMEZONE in .env is only the starting value."""
+    saved = db.get_setting("timezone")
+    if saved and tu.set_zone(saved):
+        return
+    env_zone = (os.getenv("SALON_TIMEZONE") or "").strip()
+    if env_zone and tu.set_zone(env_zone):
+        db.set_setting("timezone", env_zone)
+    elif env_zone:
+        logger.warning("SALON_TIMEZONE=%r is not a known time zone; using the server clock.", env_zone)
+
+
+def apply_timezone(name):
+    """Switch the salon zone. Upcoming appointments keep their clock times.
+
+    Returns how many appointments were carried over, or None if the name is unknown.
+    """
+    upcoming = [(row[0], tu.to_local(row[4]).replace(tzinfo=None)) for row in db.get_upcoming(limit=100000)]
+    if not tu.set_zone(name):
+        return None
+    db.set_setting("timezone", name)
+    db.move_upcoming_to_current_zone(upcoming)
+    return len(upcoming)
 
 
 # ---------- home / navigation ----------
@@ -316,7 +383,7 @@ async def redeem_invite(update: Update, context: ContextTypes.DEFAULT_TYPE, toke
         return
 
     appt_id, name, contact, service, time_str, status = appt
-    t = datetime.fromisoformat(time_str)
+    t = tu.to_local(time_str)
     when = t.strftime("%a %d %b, %H:%M")
     service_esc = html.escape(service or "Appointment")
 
@@ -325,7 +392,7 @@ async def redeem_invite(update: Update, context: ContextTypes.DEFAULT_TYPE, toke
             "This appointment was cancelled. Contact the salon to book a new time."
         )
         return
-    if t < datetime.now():
+    if t < tu.now_utc():
         await update.message.reply_text("This appointment has already passed.")
         return
     if has_client(contact) and contact != str(user_id):
@@ -339,7 +406,7 @@ async def redeem_invite(update: Update, context: ContextTypes.DEFAULT_TYPE, toke
     if not already:
         db.link_client(appt_id, user_id)
 
-    if t - datetime.now() <= timedelta(hours=24):
+    if t - tu.now_utc() <= timedelta(hours=24):
         next_step = "Your reminder with Confirm and Cancel buttons will arrive here in a few minutes."
     else:
         next_step = "I will message you here 24 hours before, with buttons to confirm or cancel."
@@ -398,7 +465,7 @@ async def cb_menu_settings(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     if not owner_only(update):
         return
-    await query.edit_message_text(settings_text(), parse_mode="HTML", reply_markup=back_to_menu_keyboard())
+    await query.edit_message_text(settings_text(), parse_mode="HTML", reply_markup=settings_markup())
 
 
 async def render_upcoming(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -501,7 +568,93 @@ async def reply_keyboard_dispatch(update: Update, context: ContextTypes.DEFAULT_
     elif text == BTN_UPCOMING:
         await render_upcoming(update, context)
     elif text == BTN_SETTINGS:
-        await update.message.reply_text(settings_text(), parse_mode="HTML", reply_markup=back_to_menu_keyboard())
+        await update.message.reply_text(settings_text(), parse_mode="HTML", reply_markup=settings_markup())
+    return ConversationHandler.END
+
+
+# ---------- settings: time zone ----------
+
+async def cb_tz_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    if not owner_only(update):
+        return ConversationHandler.END
+    await query.edit_message_text(
+        f"<b>Time zone</b>\n{DIVIDER}\n{timezone_line()}\n\n"
+        "Pick the zone your salon is in. Appointment times are shown and "
+        "typed in this zone, and reminders follow it.",
+        parse_mode="HTML", reply_markup=timezone_menu_markup()
+    )
+    return ConversationHandler.END
+
+
+def timezone_saved_text(name, carried):
+    text = (
+        f"✅ <b>Time zone saved</b>\n{DIVIDER}\n"
+        f"{timezone_line()}\n{salon_now_line()}"
+    )
+    if carried:
+        noun = "appointment keeps its" if carried == 1 else "appointments keep their"
+        text += f"\n\nYour {carried} upcoming {noun} clock time."
+    return text
+
+
+async def cb_tz_set(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not owner_only(update):
+        await query.answer()
+        return ConversationHandler.END
+    name = query.data.split(":", 2)[2]
+    carried = apply_timezone(name)
+    if carried is None:
+        await query.answer("That time zone isn't available on this server.", show_alert=True)
+        return ConversationHandler.END
+    await query.answer()
+    await query.edit_message_text(
+        timezone_saved_text(name, carried), parse_mode="HTML", reply_markup=settings_markup()
+    )
+    return ConversationHandler.END
+
+
+async def cb_tz_other(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    if not owner_only(update):
+        return ConversationHandler.END
+    await query.edit_message_text(
+        "Type your city or zone name.\nExamples: Yerevan, Lisbon, Asia/Almaty",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("« Back to settings", callback_data="menu:settings")]
+        ])
+    )
+    return TZ_INPUT
+
+
+async def tz_typed(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    matches = tu.find_zones(update.message.text)
+    back = [InlineKeyboardButton("« Back to settings", callback_data="menu:settings")]
+    if not matches:
+        await update.message.reply_text(
+            "Couldn't find that one. Try the nearest big city, or a zone name "
+            "like Europe/Lisbon.",
+            reply_markup=InlineKeyboardMarkup([back])
+        )
+        return TZ_INPUT
+    if len(matches) > 1:
+        rows = [[InlineKeyboardButton(z, callback_data=f"tz:set:{z}")] for z in matches]
+        await update.message.reply_text(
+            "Which one?", reply_markup=InlineKeyboardMarkup(rows + [back])
+        )
+        return ConversationHandler.END
+    carried = apply_timezone(matches[0])
+    await update.message.reply_text(
+        timezone_saved_text(matches[0], carried), parse_mode="HTML", reply_markup=settings_markup()
+    )
+    return ConversationHandler.END
+
+
+async def cb_settings_from_tz(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await cb_menu_settings(update, context)
     return ConversationHandler.END
 
 
@@ -609,7 +762,7 @@ async def date_typed(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return DATE_OTHER
 
-    if d < date.today():
+    if d < tu.today():
         await update.message.reply_text("That's in the past. Try again.", reply_markup=back_to_menu_keyboard())
         return DATE_OTHER
 
@@ -672,8 +825,8 @@ async def time_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.clear()
         return ConversationHandler.END
 
-    appointment_time = datetime.combine(d, time(h, m))
-    if appointment_time < datetime.now():
+    appointment_time = tu.to_utc(datetime.combine(d, time(h, m)))  # typed as salon time
+    if appointment_time < tu.now_utc():
         await query.answer("That time has already passed.", show_alert=True)
         return TIME_STEP
 
@@ -700,8 +853,8 @@ async def time_typed(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.clear()
         return ConversationHandler.END
 
-    appointment_time = datetime.combine(d, parsed)
-    if appointment_time < datetime.now():
+    appointment_time = tu.to_utc(datetime.combine(d, parsed))  # typed as salon time
+    if appointment_time < tu.now_utc():
         await update.message.reply_text("That's in the past. Try again.", reply_markup=back_to_menu_keyboard())
         return TIME_OTHER
 
@@ -773,7 +926,7 @@ async def save_new_appointment(update: Update, context: ContextTypes.DEFAULT_TYP
 
     if waiting_for_link:
         link = invite_link(context.bot.username, token)
-        client_text = invite_message_for_client(appt[1], appt[3], datetime.fromisoformat(appt[4]), link)
+        client_text = invite_message_for_client(appt[1], appt[3], tu.to_local(appt[4]), link)
         text += (
             "\n\n<b>Next: send the client their link</b>\n"
             "Tap Send to client, or forward the QR message below."
@@ -842,7 +995,7 @@ async def cb_appt_edit(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     _, name, contact, service, time_str, status = appt
-    t = datetime.fromisoformat(time_str)
+    t = tu.to_local(time_str)
     text = (
         f"<b>Edit — {html.escape(name)}</b>\n{DIVIDER}\n"
         f"{html.escape(service or '')}\n{t.strftime('%a %d %b, %H:%M')}\n"
@@ -937,7 +1090,7 @@ async def cb_appt_invite(update: Update, context: ContextTypes.DEFAULT_TYPE):
         db.set_invite_token(appt_id, token)
 
     link = invite_link(context.bot.username, token)
-    client_text = invite_message_for_client(name, service, datetime.fromisoformat(time_str), link)
+    client_text = invite_message_for_client(name, service, tu.to_local(time_str), link)
     linked = has_client(contact)
     state = (
         "A client is linked and will get the reminder."
@@ -994,7 +1147,7 @@ def reminder_keyboard(appointment_id):
 async def check_reminders(context: ContextTypes.DEFAULT_TYPE):
     rows = db.get_appointments_needing_reminder()
     for appt_id, name, contact, service, time_str in rows:
-        t = datetime.fromisoformat(time_str)
+        t = tu.to_local(time_str)
         when = t.strftime("%d.%m.%Y at %H:%M")
         try:
             await context.bot.send_message(
@@ -1023,7 +1176,7 @@ async def check_reminders(context: ContextTypes.DEFAULT_TYPE):
     # Appointments inside the 24h window whose invite link was never opened:
     # tell the owner once. If the client links later, link_client() re-arms the reminder.
     for appt_id, name, service, time_str in db.get_unlinked_due():
-        when = datetime.fromisoformat(time_str).strftime("%d.%m.%Y at %H:%M")
+        when = tu.to_local(time_str).strftime("%d.%m.%Y at %H:%M")
         await context.bot.send_message(
             chat_id=OWNER_ID,
             text=(
@@ -1072,7 +1225,7 @@ async def rem_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
 
     db.update_status(appt_id, "confirmed")
-    when = datetime.fromisoformat(time_str).strftime("%d.%m.%Y at %H:%M")
+    when = tu.to_local(time_str).strftime("%d.%m.%Y at %H:%M")
     service_esc, name_esc = html.escape(service or ""), html.escape(name)
 
     await query.edit_message_text(
@@ -1103,7 +1256,7 @@ async def rem_cancel_ask(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await query.answer()
 
-    when = datetime.fromisoformat(time_str).strftime("%d.%m.%Y at %H:%M")
+    when = tu.to_local(time_str).strftime("%d.%m.%Y at %H:%M")
     await query.edit_message_text(
         f"<b>Cancel this appointment?</b>\n{DIVIDER}\n{html.escape(service or '')} on {when}",
         parse_mode="HTML",
@@ -1124,7 +1277,7 @@ async def rem_cancel_no(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     _, name, contact, service, time_str, status = appt
-    when = datetime.fromisoformat(time_str).strftime("%d.%m.%Y at %H:%M")
+    when = tu.to_local(time_str).strftime("%d.%m.%Y at %H:%M")
     await query.edit_message_text(
         f"<b>Reminder</b>\n{DIVIDER}\n{html.escape(service or '')} appointment\n{when}\n\n"
         "Please confirm or cancel.",
@@ -1149,7 +1302,7 @@ async def rem_cancel_yes(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
 
     db.update_status(appt_id, "cancelled")
-    when = datetime.fromisoformat(time_str).strftime("%d.%m.%Y at %H:%M")
+    when = tu.to_local(time_str).strftime("%d.%m.%Y at %H:%M")
     service_esc, name_esc = html.escape(service or ""), html.escape(name)
 
     await query.edit_message_text(
@@ -1182,7 +1335,7 @@ async def rem_undo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     was = status
     db.update_status(appt_id, "pending")
-    when = datetime.fromisoformat(time_str).strftime("%d.%m.%Y at %H:%M")
+    when = tu.to_local(time_str).strftime("%d.%m.%Y at %H:%M")
     service_esc, name_esc = html.escape(service or ""), html.escape(name)
 
     await query.edit_message_text(
@@ -1214,7 +1367,12 @@ async def post_init(application: Application):
 
 def build_application(token=None, builder=None):
     """Create the Application with every handler and the reminder job attached."""
+    # A database from before UTC storage is converted inside init_db(), so the
+    # zone from .env has to be known first.
+    tu.set_zone(None)
+    tu.set_zone((os.getenv("SALON_TIMEZONE") or "").strip() or None)
     db.init_db()
+    load_timezone()
     builder = builder or Application.builder()
     app = builder.token(token or BOT_TOKEN).post_init(post_init).build()
 
@@ -1225,6 +1383,7 @@ def build_application(token=None, builder=None):
             CallbackQueryHandler(add_start, pattern="^add:another$"),
             CallbackQueryHandler(reschedule_start, pattern=r"^appt:reschedule:\d+$"),
             MessageHandler(filters.Regex(ADD_PATTERN), add_start),
+            CallbackQueryHandler(cb_tz_other, pattern="^tz:other$"),
         ],
         states={
             NAME: [MessageHandler(TEXT_INPUT_FILTER, add_name)],
@@ -1236,6 +1395,11 @@ def build_application(token=None, builder=None):
             TIME_OTHER: [MessageHandler(TEXT_INPUT_FILTER, time_typed)],
             CONTACT_CHOICE: [CallbackQueryHandler(contact_chosen, pattern=r"^contact:(link|id|none|reuse)$")],
             CONTACT: [MessageHandler(TEXT_INPUT_FILTER, add_contact)],
+            TZ_INPUT: [
+                MessageHandler(TEXT_INPUT_FILTER, tz_typed),
+                CallbackQueryHandler(cb_settings_from_tz, pattern="^menu:settings$"),
+                CallbackQueryHandler(cb_tz_set, pattern=TZ_SET_PATTERN),
+            ],
         },
         fallbacks=[
             CommandHandler("cancel", cancel),
@@ -1260,6 +1424,8 @@ def build_application(token=None, builder=None):
     app.add_handler(CallbackQueryHandler(cb_menu_manage, pattern="^menu:manage$"))
     app.add_handler(CallbackQueryHandler(cb_menu_settings, pattern="^menu:settings$"))
     app.add_handler(CallbackQueryHandler(cb_add_done, pattern="^add:done$"))
+    app.add_handler(CallbackQueryHandler(cb_tz_menu, pattern="^tz:menu$"))
+    app.add_handler(CallbackQueryHandler(cb_tz_set, pattern=TZ_SET_PATTERN))
 
     app.add_handler(CallbackQueryHandler(cb_appt_view, pattern=r"^appt:view:\d+$"))
     app.add_handler(CallbackQueryHandler(cb_appt_edit, pattern=r"^appt:edit:\d+$"))
