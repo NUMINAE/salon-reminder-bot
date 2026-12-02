@@ -3,16 +3,26 @@
 Appointment times are stored in UTC and shown in the salon's own time zone,
 so reminders go out at the right moment wherever the bot is hosted.
 """
-from datetime import date, datetime, time, timedelta, timezone
+
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo, available_timezones
 
-UTC = timezone.utc
+UTC = UTC
 
 # Offered as buttons in Settings. Any other IANA zone can be typed.
 COMMON_ZONES = [
-    "Asia/Yerevan", "Asia/Tbilisi", "Europe/Moscow", "Asia/Dubai",
-    "Europe/Istanbul", "Europe/Berlin", "Europe/London", "Europe/Paris",
-    "America/New_York", "America/Chicago", "America/Los_Angeles", "UTC",
+    "Asia/Yerevan",
+    "Asia/Tbilisi",
+    "Europe/Moscow",
+    "Asia/Dubai",
+    "Europe/Istanbul",
+    "Europe/Berlin",
+    "Europe/London",
+    "Europe/Paris",
+    "America/New_York",
+    "America/Chicago",
+    "America/Los_Angeles",
+    "UTC",
 ]
 
 _zone = None  # ZoneInfo once the owner has picked one; None = follow the server clock

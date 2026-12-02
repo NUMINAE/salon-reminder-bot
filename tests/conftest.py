@@ -4,11 +4,10 @@ The real Application and every real handler run here. Only the network layer is
 replaced: FakeTelegram answers Bot API calls in memory and records them, so no
 token is needed and nothing is ever sent to Telegram.
 """
+
 import itertools
 import json
 import os
-import sys
-from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -18,11 +17,10 @@ from telegram.request import BaseRequest
 
 os.environ.setdefault("BOT_TOKEN", "1:TEST")
 os.environ.setdefault("OWNER_ID", "1000")
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-import bot  # noqa: E402
-import database as db  # noqa: E402
-import timeutil as tu  # noqa: E402
+from salon_bot import config  # noqa: E402
+from salon_bot import database as db  # noqa: E402
+from salon_bot import timeutil as tu  # noqa: E402
+from salon_bot.app import build_application  # noqa: E402
 
 OWNER = 1000
 BOT_USERNAME = "SalonTestBot"
@@ -56,8 +54,11 @@ class FakeTelegram(BaseRequest):
         elif api_method in ("sendMessage", "sendPhoto", "editMessageText", "editMessageReplyMarkup"):
             chat_id = int(params.get("chat_id", 0))
             if api_method.startswith("send") and chat_id in self.unreachable:
-                body = {"ok": False, "error_code": 403,
-                        "description": "Forbidden: bot can't initiate conversation with a user"}
+                body = {
+                    "ok": False,
+                    "error_code": 403,
+                    "description": "Forbidden: bot can't initiate conversation with a user",
+                }
                 return 403, json.dumps(body).encode()
             result = {
                 "message_id": int(params.get("message_id") or next(self._message_ids)),
@@ -89,7 +90,7 @@ class FakeTelegram(BaseRequest):
 
     def last_buttons(self, chat_id):
         """Flat list of inline buttons on the most recent message that had any."""
-        for name, params in reversed(self.calls):
+        for _name, params in reversed(self.calls):
             if int(params.get("chat_id", 0)) != chat_id or "reply_markup" not in params:
                 continue
             markup = params["reply_markup"]
@@ -123,33 +124,37 @@ class Chat:
             "text": text,
         }
         if text.startswith("/"):
-            message["entities"] = [
-                {"type": "bot_command", "offset": 0, "length": len(text.split()[0])}
-            ]
+            message["entities"] = [{"type": "bot_command", "offset": 0, "length": len(text.split()[0])}]
         await self._process({"message": message})
 
     async def tap(self, data, message_id=777):
-        await self._process({"callback_query": {
-            "id": str(next(self._update_ids)),
-            "from": self._user(),
-            "chat_instance": "x",
-            "data": data,
-            "message": {
-                "message_id": message_id,
-                "date": 1_800_000_000,
-                "chat": {"id": self.user_id, "type": "private"},
-                "from": {"id": 42, "is_bot": True, "first_name": "Salon"},
-                "text": "previous",
-            },
-        }})
+        await self._process(
+            {
+                "callback_query": {
+                    "id": str(next(self._update_ids)),
+                    "from": self._user(),
+                    "chat_instance": "x",
+                    "data": data,
+                    "message": {
+                        "message_id": message_id,
+                        "date": 1_800_000_000,
+                        "chat": {"id": self.user_id, "type": "private"},
+                        "from": {"id": 42, "is_bot": True, "first_name": "Salon"},
+                        "text": "previous",
+                    },
+                }
+            }
+        )
 
     async def tap_label(self, label_part):
         """Tap the button on the latest keyboard whose label contains label_part."""
         for button in self.api.last_buttons(self.user_id):
             if label_part in button["text"] and "callback_data" in button:
                 return await self.tap(button["callback_data"])
-        raise AssertionError(f"No button containing {label_part!r} in "
-                             f"{[b['text'] for b in self.api.last_buttons(self.user_id)]}")
+        raise AssertionError(
+            f"No button containing {label_part!r} in "
+            f"{[b['text'] for b in self.api.last_buttons(self.user_id)]}"
+        )
 
     async def _process(self, payload):
         payload["update_id"] = next(self._update_ids)
@@ -171,10 +176,10 @@ def api():
 @pytest_asyncio.fixture
 async def app(tmp_path, monkeypatch, api):
     monkeypatch.setattr(db, "DB_NAME", str(tmp_path / "test.db"))
-    monkeypatch.setattr(bot, "OWNER_ID", OWNER)
+    monkeypatch.setattr(config, "OWNER_ID", OWNER)
     monkeypatch.delenv("SALON_TIMEZONE", raising=False)
     builder = Application.builder().request(api).get_updates_request(FakeTelegram()).updater(None)
-    application = bot.build_application(token="1:TEST", builder=builder)
+    application = build_application(token="1:TEST", builder=builder)
     await application.initialize()
     api.clear()
     yield application

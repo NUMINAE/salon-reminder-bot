@@ -1,7 +1,7 @@
 import sqlite3
 from datetime import datetime, timedelta
 
-import timeutil as tu
+from salon_bot import timeutil as tu
 
 DB_NAME = "appointments.db"
 SCHEMA_VERSION = 2
@@ -42,7 +42,7 @@ def init_db():
             if datetime.fromisoformat(stored).tzinfo is None:
                 c.execute(
                     "UPDATE appointments SET appointment_time = ? WHERE id = ?",
-                    (tu.to_storage(datetime.fromisoformat(stored)), appt_id)
+                    (tu.to_storage(datetime.fromisoformat(stored)), appt_id),
                 )
         c.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
@@ -61,7 +61,7 @@ def set_setting(key, value):
     conn.execute(
         "INSERT INTO settings (key, value) VALUES (?, ?) "
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        (key, value)
+        (key, value),
     )
     conn.commit()
     conn.close()
@@ -70,12 +70,21 @@ def set_setting(key, value):
 def add_appointment(client_name, client_contact, service, appointment_time, invite_token=None):
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
-    c.execute("""
+    c.execute(
+        """
         INSERT INTO appointments
         (client_name, client_contact, service, appointment_time, created_at, invite_token)
         VALUES (?, ?, ?, ?, ?, ?)
-    """, (client_name, client_contact, service,
-          tu.to_storage(appointment_time), tu.to_storage(tu.now_utc()), invite_token))
+    """,
+        (
+            client_name,
+            client_contact,
+            service,
+            tu.to_storage(appointment_time),
+            tu.to_storage(tu.now_utc()),
+            invite_token,
+        ),
+    )
     conn.commit()
     appointment_id = c.lastrowid
     conn.close()
@@ -86,12 +95,15 @@ def get_appointments_for_day(target_date):
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
     start, end = tu.day_bounds(target_date)  # the salon's calendar day, in UTC
-    c.execute("""
+    c.execute(
+        """
         SELECT id, client_name, client_contact, service, appointment_time, status
         FROM appointments
         WHERE appointment_time >= ? AND appointment_time < ?
         ORDER BY appointment_time
-    """, (tu.to_storage(start), tu.to_storage(end)))
+    """,
+        (tu.to_storage(start), tu.to_storage(end)),
+    )
     rows = c.fetchall()
     conn.close()
     return rows
@@ -100,13 +112,16 @@ def get_appointments_for_day(target_date):
 def get_upcoming(limit=20):
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
-    c.execute("""
+    c.execute(
+        """
         SELECT id, client_name, client_contact, service, appointment_time, status
         FROM appointments
         WHERE appointment_time >= ?
         ORDER BY appointment_time
         LIMIT ?
-    """, (tu.to_storage(tu.now_utc()), limit))
+    """,
+        (tu.to_storage(tu.now_utc()), limit),
+    )
     rows = c.fetchall()
     conn.close()
     return rows
@@ -125,7 +140,8 @@ def get_appointments_needing_reminder():
     c = conn.cursor()
     now = tu.now_utc()
     cutoff = now + timedelta(hours=24)
-    c.execute("""
+    c.execute(
+        """
         SELECT id, client_name, client_contact, service, appointment_time
         FROM appointments
         WHERE reminder_sent = 0
@@ -134,7 +150,9 @@ def get_appointments_needing_reminder():
           AND client_contact != '0'
           AND appointment_time >= ? AND appointment_time <= ?
         ORDER BY appointment_time
-    """, (tu.to_storage(now), tu.to_storage(cutoff)))
+    """,
+        (tu.to_storage(now), tu.to_storage(cutoff)),
+    )
     rows = c.fetchall()
     conn.close()
     return rows
@@ -143,10 +161,13 @@ def get_appointments_needing_reminder():
 def get_appointment(appointment_id):
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
-    c.execute("""
+    c.execute(
+        """
         SELECT id, client_name, client_contact, service, appointment_time, status
         FROM appointments WHERE id = ?
-    """, (appointment_id,))
+    """,
+        (appointment_id,),
+    )
     row = c.fetchone()
     conn.close()
     return row
@@ -173,7 +194,7 @@ def update_appointment_time(appointment_id, appointment_time):
     c = conn.cursor()
     c.execute(
         "UPDATE appointments SET appointment_time = ?, reminder_sent = 0 WHERE id = ?",
-        (tu.to_storage(appointment_time), appointment_id)
+        (tu.to_storage(appointment_time), appointment_id),
     )
     conn.commit()
     conn.close()
@@ -188,13 +209,14 @@ def move_upcoming_to_current_zone(wall_clock_times):
     conn = sqlite3.connect(DB_NAME)
     conn.executemany(
         "UPDATE appointments SET appointment_time = ? WHERE id = ?",
-        [(tu.to_storage(naive), appt_id) for appt_id, naive in wall_clock_times]
+        [(tu.to_storage(naive), appt_id) for appt_id, naive in wall_clock_times],
     )
     conn.commit()
     conn.close()
 
 
 # ---------- invite links ----------
+
 
 def get_invite_token(appointment_id):
     conn = sqlite3.connect(DB_NAME)
@@ -216,10 +238,13 @@ def set_invite_token(appointment_id, invite_token):
 def get_appointment_by_token(invite_token):
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
-    c.execute("""
+    c.execute(
+        """
         SELECT id, client_name, client_contact, service, appointment_time, status
         FROM appointments WHERE invite_token = ?
-    """, (invite_token,))
+    """,
+        (invite_token,),
+    )
     row = c.fetchone()
     conn.close()
     return row
@@ -231,7 +256,7 @@ def link_client(appointment_id, telegram_id):
     c = conn.cursor()
     c.execute(
         "UPDATE appointments SET client_contact = ?, reminder_sent = 0 WHERE id = ?",
-        (str(telegram_id), appointment_id)
+        (str(telegram_id), appointment_id),
     )
     conn.commit()
     conn.close()
@@ -243,7 +268,7 @@ def unlink_client(appointment_id, new_invite_token):
     c = conn.cursor()
     c.execute(
         "UPDATE appointments SET client_contact = NULL, invite_token = ?, reminder_sent = 0 WHERE id = ?",
-        (new_invite_token, appointment_id)
+        (new_invite_token, appointment_id),
     )
     conn.commit()
     conn.close()
@@ -253,12 +278,15 @@ def find_linked_contact(client_name):
     """Telegram ID from the most recent appointment where a client with this name was linked."""
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
-    c.execute("""
+    c.execute(
+        """
         SELECT client_contact FROM appointments
         WHERE lower(client_name) = lower(?)
           AND client_contact IS NOT NULL AND client_contact != '0'
         ORDER BY id DESC LIMIT 1
-    """, (client_name,))
+    """,
+        (client_name,),
+    )
     row = c.fetchone()
     conn.close()
     return row[0] if row else None
@@ -270,7 +298,8 @@ def get_unlinked_due():
     c = conn.cursor()
     now = tu.now_utc()
     cutoff = now + timedelta(hours=24)
-    c.execute("""
+    c.execute(
+        """
         SELECT id, client_name, service, appointment_time
         FROM appointments
         WHERE reminder_sent = 0
@@ -279,7 +308,9 @@ def get_unlinked_due():
           AND invite_token IS NOT NULL
           AND appointment_time >= ? AND appointment_time <= ?
         ORDER BY appointment_time
-    """, (tu.to_storage(now), tu.to_storage(cutoff)))
+    """,
+        (tu.to_storage(now), tu.to_storage(cutoff)),
+    )
     rows = c.fetchall()
     conn.close()
     return rows

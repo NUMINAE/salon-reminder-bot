@@ -162,18 +162,47 @@ fallback: a client who sends `/start` without a link sees their ID.
 python bot.py
 ```
 
-### 7. Run the tests (optional)
+You should see `Bot is running. Press Ctrl+C to stop.` in the terminal.
+Message the bot from the `OWNER_ID` account to see the main menu. If
+`.env` is missing a value, the bot stops at once and names it.
+
+### 7. Run the tests and checks (optional)
 
 ```bash
 pip install -r requirements-dev.txt
-pytest
+pytest            # 77 tests
+ruff check .      # lint
+ruff format --check .
+mypy              # types
 ```
 
 The tests run the real handlers against an in-memory stand-in for the
-Telegram API. They need no token and send nothing to Telegram.
+Telegram API. They need no token and send nothing to Telegram. GitHub
+Actions runs all of this on every push, on Ubuntu and Windows with Python
+3.12 and 3.14, walks through the Mini App demo in a browser, and audits
+the dependencies for known vulnerabilities every week.
 
-You should see `Bot is running. Press Ctrl+C to stop.` in the terminal.
-Message the bot from the `OWNER_ID` account to see the main menu.
+## Project layout
+
+```
+bot.py                      start the bot: python bot.py
+salon_bot/
+  app.py                    builds the bot: every handler and the reminder job
+  config.py                 reads .env, sets up logging
+  database.py               SQLite storage, times kept in UTC
+  timeutil.py               the salon time zone
+  invites.py                invite links and QR codes
+  ui.py                     texts, keyboards, constants
+  handlers/
+    home.py                 menu, day lists, /start and invite links
+    booking.py              /add and rescheduling
+    appointments.py         one appointment's card: edit, delete, invite link
+    reminders.py            the reminder job and the client's buttons
+    settings.py             the time zone setting
+docs/                       the Mini App demo (GitHub Pages)
+tests/                      bot tests
+scripts/check_miniapp.py    browser walk-through of the Mini App demo
+```
 
 ## Known limitations
 
@@ -192,6 +221,10 @@ Message the bot from the `OWNER_ID` account to see the main menu.
   to every appointment in one shared database. There's no multi-tenant
   support, no per-staff logins, and no concept of multiple salons or
   calendars in the same deployment.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
 
 ---
 **Developed by Numinae Studio**  

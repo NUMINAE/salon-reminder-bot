@@ -4,3 +4,7 @@ __pycache__/
 *.db
 .claude/
 .pytest_cache/
+miniapp-shots/
+.coverage
+coverage.xml
+htmlcov/

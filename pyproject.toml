@@ -1,0 +1,74 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "salon-reminder-bot"
+version = "0.2.0"
+description = "Telegram bot for salons: appointments, invite links and reminders the day before"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "NUMINAE" }]
+requires-python = ">=3.11"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: AsyncIO",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Communications :: Chat",
+]
+# Exact versions for running the bot are pinned in requirements.txt.
+dependencies = [
+    "python-telegram-bot[job-queue]>=22.8,<23",
+    "python-dotenv>=1.2,<2",
+    "segno>=1.6,<2",
+    "tzdata>=2026.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio", "pytest-cov", "pytest-timeout", "ruff", "mypy"]
+
+[tool.setuptools.packages.find]
+include = ["salon_bot*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use bare asserts and obviously fake tokens.
+"tests/**" = ["S101", "S105", "S106"]
+"scripts/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["salon_bot"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+
+# Handlers are registered for one kind of update each (a command, a button press),
+# so fields python-telegram-bot types as optional (update.message,
+# update.callback_query, context.user_data) are always set there. These codes
+# are switched off for handlers only; the rest of the package is checked in full.
+[[tool.mypy.overrides]]
+module = ["salon_bot.handlers.*"]
+disable_error_code = ["union-attr", "index", "operator", "misc"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+timeout = 30
+
+[tool.coverage.run]
+source = ["salon_bot"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true

@@ -1,12 +1,15 @@
 """Invite links: the client links their Telegram account by opening a personal link."""
+
 import re
 import sqlite3
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-import bot
-import database as db
 from conftest import BOT_USERNAME, OWNER, Chat
+
+from salon_bot import database as db
+from salon_bot import invites
+from salon_bot.handlers import reminders
 
 LINK_RE = re.compile(rf"https://t\.me/{BOT_USERNAME}\?start=inv-([A-Za-z0-9_-]+)")
 
@@ -37,17 +40,18 @@ def token_for(appt_id):
 
 
 async def run_reminder_job(app):
-    await bot.check_reminders(SimpleNamespace(bot=app.bot))
+    await reminders.check_reminders(SimpleNamespace(bot=app.bot))
 
 
 # ---------- owner side ----------
+
 
 async def test_reminder_step_offers_invite_link_first(owner, api):
     await book(owner, contact_choice=None)
     labels = [b["text"] for b in api.last_buttons(OWNER)]
     assert labels[0].startswith("🔗 Invite link")
-    assert any("Enter Telegram ID" in l for l in labels)
-    assert any("Save without reminders" in l for l in labels)
+    assert any("Enter Telegram ID" in label for label in labels)
+    assert any("Save without reminders" in label for label in labels)
 
 
 async def test_invite_choice_saves_appointment_and_sends_link_and_qr(owner, api):
@@ -78,7 +82,7 @@ async def test_start_payload_fits_telegram_limits(owner):
 
 
 async def test_qr_is_a_png():
-    png = bot.invite_qr_png("https://t.me/SalonTestBot?start=inv-abc").read()
+    png = invites.invite_qr_png("https://t.me/SalonTestBot?start=inv-abc").read()
     assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 500
 
 
@@ -164,6 +168,7 @@ async def test_non_owner_cannot_use_owner_buttons(owner, client, api):
 
 # ---------- client side ----------
 
+
 async def test_client_opens_link_and_is_linked(owner, client, api):
     await book(owner)
     appt_id = only_appointment()[0]
@@ -214,7 +219,9 @@ async def test_link_for_cancelled_appointment(owner, client, api):
 
 
 async def test_link_for_past_appointment(client, api, app):
-    appt_id = db.add_appointment("Anna", None, "Haircut", datetime.now() - timedelta(hours=2), invite_token="pasttoken123")
+    appt_id = db.add_appointment(
+        "Anna", None, "Haircut", datetime.now() - timedelta(hours=2), invite_token="pasttoken123"
+    )
     await client.send("/start inv-pasttoken123")
     assert "already passed" in api.last_text(2000)
     assert db.get_appointment(appt_id)[2] is None
@@ -232,6 +239,7 @@ async def test_owner_start_still_opens_the_menu(owner, api):
 
 
 # ---------- reminders ----------
+
 
 async def test_linked_client_gets_the_reminder_and_can_confirm(owner, client, app, api):
     soon = datetime.now() + timedelta(hours=3)
@@ -293,6 +301,7 @@ async def test_undeliverable_reminder_still_tells_the_owner(owner, app, api):
 
 # ---------- database ----------
 
+
 def test_existing_database_is_upgraded_in_place(tmp_path, monkeypatch):
     path = str(tmp_path / "old.db")
     conn = sqlite3.connect(path)
@@ -302,8 +311,10 @@ def test_existing_database_is_upgraded_in_place(tmp_path, monkeypatch):
             client_contact TEXT, service TEXT, appointment_time TEXT NOT NULL,
             status TEXT DEFAULT 'pending', reminder_sent INTEGER DEFAULT 0, created_at TEXT)
     """)
-    conn.execute("INSERT INTO appointments (client_name, client_contact, service, appointment_time) "
-                 "VALUES ('Old', '555', 'Haircut', '2030-01-01T10:00:00')")
+    conn.execute(
+        "INSERT INTO appointments (client_name, client_contact, service, appointment_time) "
+        "VALUES ('Old', '555', 'Haircut', '2030-01-01T10:00:00')"
+    )
     conn.commit()
     conn.close()
 
@@ -317,6 +328,6 @@ def test_existing_database_is_upgraded_in_place(tmp_path, monkeypatch):
 
 
 def test_tokens_are_unique_and_unguessable_enough():
-    tokens = {bot.new_invite_token() for _ in range(2000)}
+    tokens = {invites.new_invite_token() for _ in range(2000)}
     assert len(tokens) == 2000
     assert all(len(t) == 12 for t in tokens)
