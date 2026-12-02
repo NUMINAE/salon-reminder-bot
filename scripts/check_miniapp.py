@@ -173,12 +173,16 @@ with sync_playwright() as pw:
     p.locator(".bar .btn").click()
     expect(p.locator(".day[aria-pressed=true] small")).to_have_text("Mon")
     p.context.close()
-    # evening after closing: today has no free times, so the strip still offers other days
+    # evening after closing: the time screen opens on the next day with free times,
+    # and today, if tapped, says there is nothing left
     p = page_for(b, "light", "https://example.test/")
     p.clock.set_fixed_time("2026-12-01T19:50:00")
     p.reload()
     p.locator(".svc").first.click()
     p.locator(".bar .btn").click()
+    expect(p.locator(".day[aria-pressed=true] b")).to_have_text("2")
+    assert p.locator(".slot:not([disabled])").count() > 0
+    p.locator(".day").first.click()
     expect(p.locator(".empty")).to_contain_text("No free times left today")
     p.context.close()
     # small phone

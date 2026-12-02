@@ -3,7 +3,7 @@
 [![CI](https://github.com/NUMINAE/salon-reminder-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/NUMINAE/salon-reminder-bot/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.12 and 3.14](https://img.shields.io/badge/python-3.12_and_3.14-blue.svg)](pyproject.toml)
-[![Mini App demo](https://img.shields.io/badge/Mini_App-try_the_demo-5E8C6A.svg)](https://numinae.github.io/salon-reminder-bot/)
+[![Mini App demo](https://img.shields.io/badge/Mini_App-open_in_Telegram-5E8C6A.svg)](https://t.me/Salonreminder_bot?startapp)
 
 A Telegram bot that cuts no-shows for small salons. The owner books
 appointments with buttons, the client links their Telegram once through a
@@ -11,9 +11,14 @@ personal invite link, and the bot reminds them the day before with
 Confirm and Cancel buttons. A Telegram Mini App lets clients book, move
 and cancel on their own, and gives the owner a view of the day.
 
-**[Try the Mini App demo →](https://numinae.github.io/salon-reminder-bot/)**
-It runs on sample data in your browser, and is built to open inside Telegram as a Mini App.
-Add `?view=owner` to open the owner's day view.
+**Try the demo:**
+[in Telegram](https://t.me/Salonreminder_bot?startapp) ·
+[owner's view in Telegram](https://t.me/Salonreminder_bot?startapp=owner) ·
+[in the browser](https://numinae.github.io/salon-reminder-bot/)
+
+It runs on sample data. In Telegram it opens from the **Open demo** button
+in [@Salonreminder_bot](https://t.me/Salonreminder_bot) and follows your
+light or dark theme.
 
 ![The Mini App, a reminder in the chat, and the owner's day](media/salon-hero.png)
 
@@ -50,13 +55,15 @@ owner gets one warning with a shortcut to resend it.
 
 ## The Mini App
 
-A static demo on GitHub Pages ([`docs/`](docs)), made to be opened from the
-bot's menu button in Telegram. It follows the user's Telegram light or dark theme and
-uses Telegram's back button. Bookings made in the demo stay in that
+A static demo on GitHub Pages ([`docs/`](docs)), opened from the bot's
+**Open demo** menu button or a `t.me/Salonreminder_bot?startapp` link
+(`startapp=owner` opens the owner's view). It follows the user's Telegram
+light or dark theme and uses Telegram's back button. Bookings made in the demo stay in that
 browser only; nothing is sent to a salon.
 
 **For clients:** services with prices and durations, free times for the
-next two weeks (taken and past times can't be picked, Sundays are closed),
+next two weeks (taken and past times can't be picked, Sundays are closed,
+and it opens on the first day that still has a free time),
 a confirmation screen, and **My appointments** with Move and Cancel.
 
 ![Client screens: services, times, booked, my appointments](media/salon-miniapp-client.png)

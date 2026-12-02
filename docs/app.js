@@ -159,6 +159,15 @@
     }
     return out;
   }
+  // The first open day, from `from` on, that still has a free time for this service.
+  function firstFreeDay(from, service, ignoreId) {
+    var d = firstOpenDay(from);
+    for (var i = 0; i < DAYS_AHEAD; i++) {
+      if (!isClosed(d) && slotsFor(d, service, ignoreId).some(function (x) { return x.free; })) return d;
+      d = addDays(d, 1);
+    }
+    return firstOpenDay(from);
+  }
   function newId(prefix) { return prefix + "-" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
 
   // ---------- Telegram ----------
@@ -427,7 +436,7 @@
     svc: function (v) { S.service = v; haptic("select"); render(false); },
     "to-time": function () {
       if (!S.service) return;
-      S.day = S.role === "owner" ? firstOpenDay(S.ownerDay) : firstOpenDay(today());
+      S.day = firstFreeDay(S.role === "owner" ? S.ownerDay : today(), svc(S.service));
       S.slot = null; go("time");
     },
     day: function (v) { S.day = v; S.slot = null; haptic("select"); render(false); },
@@ -453,7 +462,9 @@
     finish: function () { S.tab = "book"; S.service = null; S.stack = ["home"]; render(true); },
     move: function (v) {
       var b = findBooking(v); if (!b) return;
-      S.moving = v; S.service = b.svc; S.day = b.day; S.slot = null; go("time");
+      S.moving = v; S.service = b.svc; S.slot = null;
+      S.day = firstFreeDay(b.day < today() ? today() : b.day, svc(b.svc), v);
+      go("time");
     },
     "do-move": function () {
       var b = findBooking(S.moving); if (!b || S.slot == null) return;
