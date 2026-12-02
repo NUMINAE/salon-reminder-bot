@@ -1,110 +1,110 @@
 # Salon Reminder Bot
 
-A Telegram bot that takes appointment scheduling and reminders off a salon
-owner's plate. The owner books appointments through a guided, button-driven
-flow instead of a paper diary or a spreadsheet; the bot then automatically
-messages each client 24 hours ahead with a one-tap Confirm/Cancel prompt.
+[![CI](https://github.com/NUMINAE/salon-reminder-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/NUMINAE/salon-reminder-bot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.12 and 3.14](https://img.shields.io/badge/python-3.12_and_3.14-blue.svg)](pyproject.toml)
+[![Mini App demo](https://img.shields.io/badge/Mini_App-try_the_demo-5E8C6A.svg)](https://numinae.github.io/salon-reminder-bot/)
+
+A Telegram bot that cuts no-shows for small salons. The owner books
+appointments with buttons, the client links their Telegram once through a
+personal invite link, and the bot reminds them the day before with
+Confirm and Cancel buttons. A Telegram Mini App lets clients book, move
+and cancel on their own, and gives the owner a view of the day.
+
+**[Try the Mini App demo →](https://numinae.github.io/salon-reminder-bot/)**
+It runs on sample data in your browser, and is built to open inside Telegram as a Mini App.
+Add `?view=owner` to open the owner's day view.
+
+![The Mini App, a reminder in the chat, and the owner's day](media/salon-hero.png)
 
 ## The problem it solves
 
-Small salons lose money to no-shows and lose time to the same few DMs
-over and over — "what time is my appointment again?", "can I confirm?",
-"I need to cancel." This bot automates that conversation:
+Small salons lose money to no-shows and time to the same messages over and
+over: "what time is my appointment?", "can I confirm?", "I need to cancel."
 
-- Every appointment gets an automatic reminder 24 hours before it starts.
-- Clients confirm or cancel with a single tap, no typing required.
-- The owner is notified immediately of every confirmation, cancellation,
-  or undo, and is told explicitly when a reminder couldn't be delivered
-  (e.g. the client never started the bot).
-- The owner manages the whole schedule — adding, rescheduling, editing,
-  deleting — through inline buttons, without memorizing commands.
+- Every appointment gets a reminder 24 hours before, on the salon's own clock.
+- Clients confirm or cancel with one tap.
+- The owner is told at once about every confirmation, cancellation and
+  undo, and when a reminder could not be delivered.
+- Nobody has to find a numeric Telegram ID: the client opens one link.
 
-## Features
+## How the invite link works
 
-**Owner navigation**
-- Inline main menu (Add appointment / Today / Tomorrow / Upcoming / Settings),
-  reachable via `/start` or any "« Back to menu" button.
-- A persistent reply keyboard (Add / Today / Tomorrow / Upcoming / Settings)
-  pinned below the chat, for one-tap access without opening a menu — owner
-  only, clients never see it.
-- All owner commands are registered in Telegram's native `/` command list.
+![Owner books, sends the link, client presses Start, owner is told](media/salon-invite-link.png)
 
-**Adding an appointment (`/add`)**
-- Client name (typed).
-- Service — inline picker (Haircut, Colouring, Manicure, Pedicure, Styling,
-  Treatment) or "Other…" to type a custom service.
-- Date — quick-pick row for the next 7 days ("Today", "Tomorrow", "Sat 22"…)
-  or "Type a date instead" for anything further out.
-- Time — a 09:00–20:00 grid in 30-minute steps, or "Type a time instead"
-  for anything off-grid.
-- Reminders — pick how the client gets them:
-  - **Invite link (recommended).** The bot makes a personal link and a QR
-    code for this appointment. Send it with the "Send to client" button or
-    forward the QR message. The client opens it, presses Start once, and is
-    linked. Nobody has to look up an ID.
-  - **Use a returning client's Telegram.** Offered when a client with the
-    same name was linked before.
-  - **Enter Telegram ID.** The manual fallback.
-  - **Save without reminders.**
-- A summary card on save, with "Add another" / "Done" buttons.
+1. The owner adds the appointment (`/add`: name, service, date, time) and
+   picks **Invite link** at the last step.
+2. The bot makes a personal link and a QR code. **Send to client** opens
+   Telegram's share list with the message ready; the QR message can be
+   forwarded too.
+3. The client opens the link and presses **Start**. Their Telegram is now
+   linked to that appointment, and the reminder comes the day before.
+4. The owner gets a note when the link is opened, and again when the client
+   confirms or cancels.
 
-**Invite links**
-- Each link works for one appointment and one Telegram account. A second
-  account that opens it is refused.
-- The owner is told when the client opens the link.
-- "Invite link" on any appointment card shows the link and QR code again.
-  "Unlink and make a new link" detaches the client and retires the old link.
-- If the appointment is less than 24 hours away and the link is still
-  unopened, the owner gets one warning with a shortcut to the link. A client
-  who links late still gets the reminder.
+Each link works for one appointment and one Telegram account; a second
+account that opens it is refused. A returning client can be reused without
+a new link, and the manual Telegram ID still works as a fallback. If an
+appointment is less than 24 hours away and its link is still unopened, the
+owner gets one warning with a shortcut to resend it.
 
-**Viewing the schedule**
-- `/today` and `/tomorrow` — a single, column-aligned message per day.
-- `/list` (Upcoming) — a single compact table (ID, date, time, client,
-  service, status) with a "🔧 Manage appointments" button that opens a
-  numbered selector for Edit/Delete on any appointment.
-- Edit lets you reschedule (same date/time picker as `/add`), or mark an
-  appointment confirmed/cancelled directly.
-- Delete asks for confirmation before removing anything.
+## The Mini App
 
-**Time zones**
-- The salon has its own time zone, set in Settings with buttons for common
-  zones or by typing any city ("Yerevan", "Lisbon") or zone name
-  ("Asia/Almaty").
-- Times are typed and shown in the salon's zone and stored in UTC, so
+A static demo on GitHub Pages ([`docs/`](docs)), made to be opened from the
+bot's menu button in Telegram. It follows the user's Telegram light or dark theme and
+uses Telegram's back button. Bookings made in the demo stay in that
+browser only; nothing is sent to a salon.
+
+**For clients:** services with prices and durations, free times for the
+next two weeks (taken and past times can't be picked, Sundays are closed),
+a confirmation screen, and **My appointments** with Move and Cancel.
+
+![Client screens: services, times, booked, my appointments](media/salon-miniapp-client.png)
+
+**For the owner:** the day as a timeline with a line for the current time,
+counts of confirmed, waiting and cancelled bookings, other days one tap
+away, and a sheet to confirm, cancel or restore a booking or add a new one.
+
+![Owner screens: day view, booking sheet, light theme](media/salon-miniapp-owner.png)
+
+## Owner tools in the chat
+
+![Menu, appointment card, time zone setting](media/salon-owner-tools.png)
+
+- **Menu and pinned keyboard:** Add, Today, Tomorrow, Upcoming and Settings
+  are always one tap away (owner only; clients never see them). All
+  commands are also in Telegram's `/` list.
+- **Adding:** service, date and time pickers, with "type it instead" for
+  anything off the grid.
+- **Lists:** `/today`, `/tomorrow` and `/list` (Upcoming) as compact tables.
+  **Manage appointments** opens any appointment's card.
+- **Appointment card:** reminder status, Edit (reschedule, mark confirmed or
+  cancelled), Delete (asks first), and Invite link (show it again, or unlink
+  the client and make a new link).
+- **Time zone:** set in Settings with buttons for common zones or by typing
+  any city. Times are typed and shown in salon time and stored in UTC, so
   reminders go out at the right moment wherever the bot is hosted.
-  Daylight saving changes are handled by the zone rules.
-- The home screen and Settings show the current salon time, so a wrong
-  zone is easy to spot.
-- Changing the zone keeps every upcoming appointment at the same clock
-  time.
+  Daylight saving is handled. Changing the zone keeps upcoming appointments
+  at the same clock time.
 
-**Automated reminders**
-- A background job checks every 5 minutes for appointments starting within
-  24 hours that haven't been reminded yet, aren't cancelled, and have a
-  real client contact.
-- The client gets a message with Confirm / Cancel buttons.
-  - **Confirm** is a single tap, then the message shows "Confirmed" with
-    an Undo button (active for 5 minutes).
-  - **Cancel** opens a "Cancel this appointment?" step first — the status
-    only changes, and the owner is only notified, after "Yes, cancel".
-  - **Undo** is also available after a completed cancellation, for the
-    same short window, and notifies the owner that the cancellation was
-    reversed.
-- If a reminder can't be delivered (the client hasn't started the bot),
-  it's logged and the owner is notified instead of the job failing silently.
+## Reminders
 
-## Screenshots
+A job checks every 5 minutes for appointments starting within 24 hours
+that have a linked client and haven't been reminded yet.
 
-_TODO: add screenshots of the main menu, the /add flow, the Upcoming list,
-and a client-side reminder prompt here._
+- **Confirm** is one tap; the message then shows an **Undo** button for 5
+  minutes.
+- **Cancel** asks "Cancel this appointment?" first. Undo works here too.
+- The buttons only work for the client the reminder was sent to.
+- If Telegram refuses the message (the client never started the bot), the
+  owner is told instead.
 
 ## Setup
 
 ### 1. Clone and enter the project
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/NUMINAE/salon-reminder-bot.git
 cd salon-reminder-bot
 ```
 
@@ -217,6 +217,9 @@ scripts/check_miniapp.py    browser walk-through of the Mini App demo
   Start is the one step. A client added by manual ID who never started the
   bot can't be reached — the bot detects this, skips the send, and
   notifies the owner.
+- **The Mini App is a demo.** It runs on sample data in the browser and is
+  not connected to the bot's database. Connecting it means hosting a small
+  API next to the bot, which this project does not include.
 - **Single-salon, single-owner.** There's one `OWNER_ID` with full access
   to every appointment in one shared database. There's no multi-tenant
   support, no per-staff logins, and no concept of multiple salons or
@@ -224,9 +227,9 @@ scripts/check_miniapp.py    browser walk-through of the Mini App demo
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE) © 2026 NUMINAE
 
 ---
-**Developed by Numinae Studio**  
-* **X:** [@numinae](https://x.com/numinae)  
-* **Instagram:** [@numinae.studio](https://instagram.com/numinae.studio)
+
+Built by Numinae: Telegram bots, Mini Apps and websites.
+More work at [numinae.github.io](https://numinae.github.io) · Telegram [@NuminaeStudio](https://t.me/NuminaeStudio)
