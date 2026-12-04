@@ -63,7 +63,7 @@ with sync_playwright() as pw:
     for scheme in ["light", "dark"]:
         p = page_for(b, scheme)
         tag = scheme
-        expect(p.locator("h1")).to_have_text("Reyhan Salon")
+        expect(p.locator("h1")).to_have_text("Demo Salon")
         expect(p.locator(".demo")).to_contain_text("Demo")
         btn = p.locator(".bar .btn")
         expect(btn).to_be_disabled()

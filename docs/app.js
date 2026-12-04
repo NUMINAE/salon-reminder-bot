@@ -5,7 +5,7 @@
   "use strict";
 
   // ---------- sample data ----------
-  var SALON = { name: "Reyhan Salon", city: "Yerevan", open: 10 * 60, close: 20 * 60, closedDay: 0 }; // Sunday closed
+  var SALON = { name: "Demo Salon", city: "Yerevan", open: 10 * 60, close: 20 * 60, closedDay: 0 }; // Sunday closed
   var SERVICES = [
     { id: "s1", cat: "Hair", name: "Women's haircut", dur: 45, price: 28 },
     { id: "s2", cat: "Hair", name: "Men's haircut", dur: 30, price: 18 },
