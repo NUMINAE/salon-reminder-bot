@@ -242,9 +242,9 @@
     var mineCount = upcomingMine().length;
     var h = topRow() +
       '<div class="hero"><h1>' + SALON.name + '</h1><p>' + SALON.city + ' · ' + openLine() + '</p></div>' +
-      '<div class="seg tabs" role="tablist">' +
-      '<button role="tab" data-act="tab" data-v="book" aria-pressed="' + (S.tab === "book") + '">Book</button>' +
-      '<button role="tab" data-act="tab" data-v="mine" aria-pressed="' + (S.tab === "mine") + '">My appointments' + (mineCount ? " · " + mineCount : "") + '</button></div>';
+      '<div class="seg tabs" role="group" aria-label="View">' +
+      '<button data-act="tab" data-v="book" aria-pressed="' + (S.tab === "book") + '">Book</button>' +
+      '<button data-act="tab" data-v="mine" aria-pressed="' + (S.tab === "mine") + '">My appointments' + (mineCount ? " · " + mineCount : "") + '</button></div>';
     if (S.tab === "book") {
       h += serviceList();
       return { html: h + footer(), bar: barBtn(S.service ? "Choose a time · " + money(svc(S.service).price) : "Pick a service", "to-time", !S.service) };
