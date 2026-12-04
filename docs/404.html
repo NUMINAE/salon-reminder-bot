@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Page not found · Salon Reminder</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#F5F7F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111613" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/salon-reminder-bot/icon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:Inter;src:url(/salon-reminder-bot/fonts/Inter-Regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:Inter;src:url(/salon-reminder-bot/fonts/Inter-SemiBold.woff2) format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:"Inter Display";src:url(/salon-reminder-bot/fonts/InterDisplay-SemiBold.woff2) format("woff2");font-weight:600;font-display:swap}
+:root{--bg:#F5F7F4;--fg:#1E2A23;--muted:#5F6D64;--tagbg:#E6EFE7;--tagfg:#3F6A4B;--btn:#4E7A5A;--btnfg:#fff;--focus:#4E7A5A}
+@media (prefers-color-scheme: dark){:root{--bg:#111613;--fg:#E8EFE9;--muted:#8E9C92;--tagbg:#1F2C23;--tagfg:#A3CCAC;--btn:#8DBB97;--btnfg:#0F1A12;--focus:#A3CCAC}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:400 16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);display:grid;place-items:center;padding:24px 20px;-webkit-font-smoothing:antialiased}
+main{width:min(420px,100%);text-align:center;display:flex;flex-direction:column;align-items:center;gap:16px}
+.ic{width:72px;height:72px;border-radius:20px;box-shadow:0 10px 26px -8px rgba(30,42,35,.4);}
+.tag{font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:5px 10px;border-radius:999px;background:var(--tagbg);color:var(--tagfg)}
+h1{font:600 28px/1.15 "Inter Display",Inter,sans-serif;letter-spacing:-.01em;text-wrap:balance}
+p{color:var(--muted);text-wrap:balance}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;height:50px;border-radius:14px;font-weight:600;font-size:16px;text-decoration:none;background:var(--btn);color:var(--btnfg);margin-top:8px}
+.alt{color:var(--muted);font-size:14px;text-decoration:none}.alt b{color:var(--fg);font-weight:600}
+a:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+</style>
+</head>
+<body>
+<main>
+  <img class="ic" src="/salon-reminder-bot/icon.svg" alt="" width="72" height="72">
+  <span class="tag">Page not found</span>
+  <h1>No appointment at this address.</h1>
+  <p>There is no page here. The booking demo is one tap away.</p>
+  <a class="btn" href="/salon-reminder-bot/">Open the booking demo</a>
+  <a class="alt" href="https://numinae.github.io/">Made by <b>Numinae Studio</b></a>
+</main>
+</body>
+</html>
